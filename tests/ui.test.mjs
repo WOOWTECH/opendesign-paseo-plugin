@@ -802,3 +802,20 @@ test('slow Codex startup automatically reveals the device code, then observes ap
   assert.equal(f.$('login-code').textContent,'');
   assert.deepEqual(f.calls.slice(1).map(x=>x.json.step), ['start','status','status']);
 });
+
+test('re-login requires a second deliberate click for the selected workspace account', async () => {
+  const f=fixture(); await f.ready();
+  for (const provider of ['claude','codex']) {
+    await f.click('login-'+provider, {provider,phase:'credential_present'});
+    assert.deepEqual(f.calls.at(-1).json,{action:'login',provider,step:'start'});
+    assert.equal(f.$('login-reauth').hidden,false);
+    assert.match(f.$('login-message').textContent,/工作區/);
+    await f.click('login-close');
+    assert.equal(f.$('login-reauth').hidden,true);
+    await f.click('login-'+provider, {provider,phase:'credential_present'});
+    await f.click('login-reauth', {provider,phase:'starting'});
+    assert.deepEqual(f.calls.at(-1).json,{action:'login',provider,step:'start',confirmReauth:true});
+    assert.equal(f.$('login-reauth').hidden,true);
+    await f.click('login-cancel',{provider,phase:'cancelled'});
+  }
+});

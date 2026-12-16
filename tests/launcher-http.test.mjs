@@ -146,5 +146,15 @@ test('protected CLI login reaches the tenant executable, finishes and preserves 
   assert.equal(status.phase, 'authorization_completed');
   assert.doesNotMatch(JSON.stringify(status), /FIXTURE|TEST-ONLY|authorizationUrl|deviceCode|synthetic/);
   assert.equal((await login(provider, 'start')).phase, 'credential_present');
+  if (provider === 'codex') fs.unlinkSync(path.join(dir,'accepted'));
+  const target = path.join(dir,provider==='claude'?'.claude/.credentials.json':'.codex/auth.json');
+  // Changing the file after the first prompt invalidates the confirmation.
+  fs.writeFileSync(target,'another synthetic account');
+  assert.equal((await login(provider,'start',{confirmReauth:true})).phase,'credential_present');
+  assert.equal((await login(provider,'start',{confirmReauth:true})).phase,'awaiting_authorization');
+  assert.equal((await login(provider,'cancel')).phase,'cancelled');
+  assert.equal(fs.readFileSync(target,'utf8'),'another synthetic account');
+  await new Promise(resolve=>setTimeout(resolve,60));
+  assert.equal((await login(provider,'start',{confirmReauth:true})).phase,'credential_present');
  }
 });

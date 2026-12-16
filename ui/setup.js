@@ -49,7 +49,9 @@
   const requests = new Set();
 
   function clearPoll() { clearTimeout(pollTimer); pollTimer = null; }
+  let reauthProvider = null;
   function clearTransient() {
+    reauthProvider = null; $("login-reauth").hidden = true;
     transientGeneration += 1;
     clearTimeout(transientTimer); transientTimer = null;
     clearTimeout(authTimer); authTimer = null;
@@ -118,6 +120,7 @@
     }
     for (const id of ["login-status", "login-cancel"]) $(id).disabled = locked || !loginProvider;
     $("login-status").hidden = $("login-cancel").hidden = !loginProvider;
+    $("login-reauth").disabled = locked || !reauthProvider || !!loginProvider;
     $("login-submit").disabled = locked || !loginProvider || !requiresInput;
     document.body.setAttribute("aria-busy", busy ? "true" : "false");
   }
@@ -393,10 +396,17 @@
       cancelled: "已取消", expired: "已到期", error: "登入未完成",
     }[loginState] || "待確認", loginState === "complete" ? "success" : loginState);
     $("login-panel").hidden = false;
+    if (loginState === "credential_present" && (isClaude || isCodex)) {
+      reauthProvider = extra.provider;
+      text("login-reauth", "確認重新登入 " + names[extra.provider]);
+      $("login-reauth").hidden = false;
+    }
     text("login-message", {
       pending: "請到官方頁面完成授權，再按「確認狀態」。",
       complete: "官方登入流程已完成。請重新讀取模型，再測試對話。",
-      credential_present: "已保留現有帳號設定。仍需讀取模型並測試對話，才能確認帳號可用。",
+      credential_present: reauthProvider
+        ? "已保留現有設定。若要更換或更新帳號，請確認重新登入。完成官方授權後，整個工作區都會改用新設定。原帳號是否可用仍需測試對話。"
+        : "已保留現有帳號設定。仍需讀取模型並測試對話，才能確認帳號可用。",
       idle: "官方登入尚未開始，請按「登入與帳號設定」。",
       expired: "登入流程已到期，請重新開始。",
       error: "官方登入未完成，請確認帳號後再試。",
@@ -592,6 +602,10 @@
     void mutate("login", { provider, step: "start" });
   });
   $("login").addEventListener("click", () => { void mutate("login", { provider: $("provider").value, step: "start" }); });
+  $("login-reauth").addEventListener("click", () => {
+    if (!reauthProvider || reauthProvider !== $("provider").value || document.hidden) return;
+    void mutate("login", { provider: reauthProvider, step: "start", confirmReauth: true });
+  });
   $("login-copy").addEventListener("click", async () => {
     if (loginProvider !== "codex" || $("login-copy").hidden || document.hidden) return;
     const current = transientGeneration;

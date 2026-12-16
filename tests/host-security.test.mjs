@@ -55,3 +55,11 @@ test('the protected bridge accepts a Claude return code only for completion and 
  const pi={...claude, provider:'pi',code:'http://localhost:1455/auth/callback?code=fixture'};
  assert.deepEqual(validateAction(pi),pi);
 });
+
+test('only an explicit CLI login start can request reauthorization',()=>{
+ const start={action:'login',step:'start',provider:'claude',confirmReauth:true};
+ for(const provider of ['claude','codex']) assert.equal(validateAction({...start,provider}).confirmReauth,true);
+ for(const fields of [{action:'models'},{provider:'pi'},{step:'status'},{step:'complete',code:'TEST'},{step:'cancel'},{step:undefined},{confirmReauth:'true'},{confirmReauth:1},{confirmReauth:false}]){
+  assert.throws(()=>validateAction({...start,...fields}),{code:'INVALID_BODY'});
+ }
+});

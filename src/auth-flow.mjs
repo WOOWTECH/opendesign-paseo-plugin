@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { RuntimeError } from '../vendor/pi-paseo/src/state.mjs';
+import { assertSafePath, RuntimeError } from '../vendor/pi-paseo/src/state.mjs';
 import { findExecutable } from '../vendor/pi-paseo/src/process.mjs';
 import { providers, safeError } from './runtime-context.mjs';
 import { providerEnvironment } from './provider-install.mjs';
@@ -14,7 +14,7 @@ const officialHosts = {
 const commands = { claude: ['auth', 'login'], codex: ['login', '--device-auth'], pi: ['/login'] };
 const instructions = {
   claude: 'Use the official Claude Code authorization page in this protected view. Existing credentials require chat verification.',
-  codex: 'Use the official Codex device authorization page and enter the device code in this protected view.',
+  codex: 'Use the official Codex device authorization page and enter the device code only on that official page.',
   pi: 'Open the official authorization page, then paste its redirect URL or authorization code into this protected view if asked. Credentials stay in the existing tenant provider home.',
 };
 const phases = new Set(['idle', 'starting', 'awaiting_authorization', 'authorization_completed', 'credential_present', 'interactive_required', 'cancelled', 'expired', 'error']);
@@ -79,10 +79,24 @@ export function createAuthFlow(context, { launch = spawn, discover = findExecuta
       if (active.provider !== provider) throw new RuntimeError('OPERATION_BUSY');
       return snapshot(provider, true);
     }
-    // Never replace an existing tenant authentication file automatically.
-    if (provider !== 'pi' && fs.existsSync(credentialPath(provider))) {
-      records.set(provider, { phase: 'credential_present' });
-      return snapshot(provider, true);
+    // Only the native CLI may update its account. Never read, move or delete
+    // credentials here. Re-prompt if the file changed after the first click.
+    if (provider !== 'pi') {
+      const file = credentialPath(provider);
+      assertSafePath(file);
+      const stat = fs.lstatSync(file, { throwIfNoEntry: false, bigint: true });
+      if (stat) {
+        if (!stat.isFile() || stat.nlink !== 1n) throw new RuntimeError('INVALID_PROVIDER_HOME');
+        const stamp = [stat.dev, stat.ino, stat.size, stat.ctimeNs].join('/');
+        const prior = records.get(provider);
+        if (input?.confirmReauth !== true || prior?.phase !== 'credential_present' ||
+            prior.stamp !== stamp || prior.until <= Date.now()) {
+          records.set(provider, { phase: 'credential_present', stamp, until: Date.now() + 180000 });
+          return snapshot(provider, true);
+        }
+      } else if (input?.confirmReauth === true) {
+        throw new RuntimeError('INVALID_LOGIN_ACTION');
+      }
     }
     const env = providerEnvironment(context), executable = provider === 'pi' ? process.execPath : discover(provider, env);
     if (!executable) throw new RuntimeError('PROVIDER_UNAVAILABLE');
