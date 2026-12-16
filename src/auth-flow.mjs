@@ -29,6 +29,37 @@ export function officialAuthorizationUrl(text, provider) {
   return null;
 }
 
+function credentialStamp(stat) {
+  if (!stat.isFile() || stat.nlink !== 1n) throw new RuntimeError('INVALID_PROVIDER_HOME');
+  return [stat.dev, stat.ino, stat.size, stat.ctimeNs].join('/');
+}
+
+// Codex can clear auth.json as soon as device login starts. Give the CLI
+// a private home on the same filesystem. Never parse or copy account data.
+function stagedCodexLogin(env, expected) {
+  const home = env.CODEX_HOME;
+  const target = path.join(home, 'auth.json');
+  const temp = fs.mkdtempSync(path.join(home, '.od-login-'));
+  const candidate = path.join(temp, 'auth.json');
+  const identity = fs.lstatSync(temp);
+  env.CODEX_HOME = temp;
+  return commit => {
+    assertSafePath(temp);
+    const dir = fs.lstatSync(temp);
+    if (!dir.isDirectory() || dir.dev !== identity.dev || dir.ino !== identity.ino) throw new RuntimeError('INVALID_PROVIDER_HOME');
+    try {
+      if (!commit) return;
+      const file = fs.lstatSync(candidate, { bigint: true });
+      credentialStamp(file);
+      if (!file.size || credentialStamp(fs.lstatSync(target, { bigint: true })) !== expected) throw new RuntimeError('INVALID_LOGIN_ACTION');
+      fs.chmodSync(candidate, 0o600);
+      fs.renameSync(candidate, target);
+    } finally {
+      fs.rmSync(temp, { force: true, recursive: true });
+    }
+  };
+}
+
 /** Auth output is transient and available only from protected login(), never status/MCP. */
 export function createAuthFlow(context, { launch = spawn, discover = findExecutable, timeoutMs = 900000, settleMs = 800 } = {}) {
   let active;
@@ -79,21 +110,21 @@ export function createAuthFlow(context, { launch = spawn, discover = findExecuta
       if (active.provider !== provider) throw new RuntimeError('OPERATION_BUSY');
       return snapshot(provider, true);
     }
-    // Only the native CLI may update its account. Never read, move or delete
-    // credentials here. Re-prompt if the file changed after the first click.
+    // Re-prompt if account metadata changed after the first click.
+    let confirmedStamp;
     if (provider !== 'pi') {
       const file = credentialPath(provider);
       assertSafePath(file);
       const stat = fs.lstatSync(file, { throwIfNoEntry: false, bigint: true });
       if (stat) {
-        if (!stat.isFile() || stat.nlink !== 1n) throw new RuntimeError('INVALID_PROVIDER_HOME');
-        const stamp = [stat.dev, stat.ino, stat.size, stat.ctimeNs].join('/');
+        const stamp = credentialStamp(stat);
         const prior = records.get(provider);
         if (input?.confirmReauth !== true || prior?.phase !== 'credential_present' ||
             prior.stamp !== stamp || prior.until <= Date.now()) {
           records.set(provider, { phase: 'credential_present', stamp, until: Date.now() + 180000 });
           return snapshot(provider, true);
         }
+        confirmedStamp = stamp;
       } else if (input?.confirmReauth === true) {
         throw new RuntimeError('INVALID_LOGIN_ACTION');
       }
@@ -102,7 +133,15 @@ export function createAuthFlow(context, { launch = spawn, discover = findExecuta
     if (!executable) throw new RuntimeError('PROVIDER_UNAVAILABLE');
     const record = { phase: 'starting', startedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + timeoutMs).toISOString() };
     records.set(provider, record);
-    const child = launch(executable, provider === 'pi' ? [path.join(context.packageRoot, 'src/pi-auth-worker.mjs')] : commands[provider], { cwd: context.home, env, detached: process.platform === 'linux', shell: false, stdio: [provider === 'codex' ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
+    const finish = provider === 'codex' && confirmedStamp ? stagedCodexLogin(env, confirmedStamp) : null;
+    let child;
+    try {
+      child = launch(executable, provider === 'pi' ? [path.join(context.packageRoot, 'src/pi-auth-worker.mjs')] : commands[provider], { cwd: context.home, env, detached: process.platform === 'linux', shell: false, stdio: [provider === 'codex' ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
+    } catch (error) {
+      record.phase = 'error';
+      finish?.(false);
+      throw error;
+    }
     const current = { child, provider, timer: setTimeout(() => cancel('expired'), timeoutMs) };
     current.timer.unref(); active = current;
     let output = '', bytes = 0;
@@ -143,6 +182,8 @@ export function createAuthFlow(context, { launch = spawn, discover = findExecuta
     child.once('error', () => { record.code = 'PROVIDER_LOGIN_FAILED'; record.phase = 'error'; });
     child.once('close', exit => {
       clearTimeout(current.timer); clearTimeout(current.forced);
+      try { finish?.(exit === 0 && ['starting', 'awaiting_authorization'].includes(record.phase)); }
+      catch { record.code = 'PROVIDER_LOGIN_FAILED'; record.phase = 'error'; }
       if (!['cancelled', 'expired', 'error', 'credential_present'].includes(record.phase)) { record.phase = exit === 0 ? 'authorization_completed' : 'error'; if (exit !== 0) record.code = 'PROVIDER_LOGIN_FAILED'; }
       delete record.authorizationUrl; delete record.deviceCode; delete record.requiresCode; output = '';
       if (active === current) active = undefined;

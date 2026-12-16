@@ -62,3 +62,39 @@ test('shutdown prevents queued auth work from launching after disposal',async t=
  await f.manager.shutdown();await assert.rejects(starting,{code:'SERVICE_DISPOSED'});assert.equal(f.launched(),0);
  await assert.rejects(f.manager.login('complete','pi',{code:'fixture'}),{code:'SERVICE_DISPOSED'});
 });
+
+test('Codex reauthorization isolates the native logout and commits only a successful, uncontested result',async t=>{
+ for(const outcome of ['cancel','failure','missing','changed','symlink','success']){
+  await t.test(outcome,async t=>{
+   const home=fs.mkdtempSync(path.join(os.tmpdir(),'od-login-fixture-'));
+   t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+   const context=runtimeContext({home,dataDir:home,packageRoot:sourceRoot,env:{PATH:process.env.PATH}});
+   const target=path.join(context.env.CODEX_HOME,'auth.json');
+   fs.writeFileSync(target,'existing');
+   let child, scratch;
+   const flow=createAuthFlow(context,{settleMs:5,discover:()=>'/synthetic/codex',launch:(_,args,{env})=>{
+    assert.deepEqual(args,['login','--device-auth']);
+    scratch=env.CODEX_HOME;
+    assert.notEqual(scratch,context.env.CODEX_HOME);
+    assert.equal(fs.statSync(scratch).mode & 0o777,0o700);
+    fs.rmSync(path.join(scratch,'auth.json'),{force:true});
+    child=new EventEmitter();
+    child.stdout=new PassThrough();child.stderr=new PassThrough();child.kill=()=>true;
+    return child;
+   }});
+   assert.equal((await flow.login('start','codex')).phase,'credential_present');
+   await flow.login('start','codex',{confirmReauth:true});
+   assert.equal(fs.readFileSync(target,'utf8'),'existing');
+   const candidate=path.join(scratch,'auth.json');
+   if(outcome==='symlink')fs.symlinkSync(target,candidate);
+   else if(outcome!=='missing')fs.writeFileSync(candidate,'new setting');
+   if(outcome==='changed')fs.writeFileSync(target,'other login');
+   if(outcome==='cancel')await flow.login('cancel','codex');
+   child.emit('close',outcome==='failure'?1:0);
+   assert.equal((await flow.login('status','codex')).phase,outcome==='success'?'authorization_completed':outcome==='cancel'?'cancelled':'error');
+   assert.equal(fs.existsSync(scratch),false);
+   assert.equal(fs.readFileSync(target,'utf8'),outcome==='success'?'new setting':outcome==='changed'?'other login':'existing');
+   if(outcome==='success')assert.equal(fs.statSync(target).mode & 0o777,0o600);
+  });
+ }
+});
