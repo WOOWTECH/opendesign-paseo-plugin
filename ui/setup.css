@@ -63,3 +63,44 @@
   .paseo-setup .provider-list li { display: block; }
   .paseo-setup .provider-list span { display: block; text-align: left; }
 }
+
+/* Native CLI sign-in. Keep the two official code directions visually distinct. */
+.paseo-setup .sign-in { margin: 28px 0; }
+.paseo-setup .sign-in h2 { margin: 0; font-size: 1.22rem; }
+.paseo-setup .sign-in > .hint { margin: 4px 0 16px; }
+.paseo-setup .account-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; }
+.paseo-setup .account-card, .paseo-setup .login-flow {
+  min-width: 0; padding: 22px; background: #fff; border-radius: 16px;
+  border: 1px solid var(--od-stroke, var(--paseo-line)); overflow-wrap: anywhere;
+}
+.paseo-setup .account-card { display: flex; flex-direction: column; align-items: stretch; }
+.paseo-setup .sign-in h3 { margin: 0; font-size: 1.07rem; font-weight: 620; letter-spacing: -.015em; }
+.paseo-setup .account-card > p { color: var(--paseo-muted); margin: 12px 0 20px; }
+.paseo-setup .account-card > button { margin-top: auto; }
+.paseo-setup .sign-in button, .paseo-setup .sign-in .button-link { font-size: .9rem; font-weight: 550; padding: 9px 15px; min-width: 0; }
+.paseo-setup .sign-in button:disabled { opacity: .6; cursor: default; }
+.paseo-setup .sign-in button:not(.primary):enabled { border-color: #d8d8db; }
+.paseo-setup .sign-in button:not(.primary):enabled:hover { background: #f6f6f7; border-color: #ababaf; }
+.paseo-setup .sign-in .primary:hover { background: #151516; }
+.paseo-setup .account-state { font-size: .79rem; display: inline-flex; align-items: center; gap: 7px; border-radius: 18px; padding: 4px 10px; color: var(--paseo-muted); background: #f3f3f4; }
+.paseo-setup .account-state::before { content: ""; width: 6px; height: 6px; border-radius: 100%; background: currentColor; }
+.paseo-setup [data-tone="success"] { color: #12613f; background: #e3f5eb; }
+.paseo-setup :is([data-tone="pending"],[data-tone="configured"],[data-tone="credential_present"]) { color: #34557c; background: #ebf3fe; }
+.paseo-setup :is([data-tone="expired"],[data-tone="error"]) { color: #92361e; background: #fff0e8; }
+.paseo-setup .login-flow { margin-top: 16px; scroll-margin-block: 68px; background: var(--od-panel,#fafafa); }
+.paseo-setup .login-flow .actions { border-top: 1px solid var(--paseo-line); padding-top: 14px; margin: 14px 0 0; }
+.paseo-setup .device-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.paseo-setup .device-row:has(code:not([hidden])) { margin: 12px 0 16px; }
+.paseo-setup #login-code { font: 600 clamp(1.1rem,4vw,1.4rem)/1.5 ui-monospace,monospace; letter-spacing: .09em; user-select: all; direction: ltr; }
+.paseo-setup #copy-feedback { font-size: .85rem; color: var(--paseo-muted); }
+.paseo-setup #login-input { margin-top: 18px; }
+.paseo-setup #login-code-input { background: white; min-width: 0; font: 16px ui-monospace,monospace; }
+.paseo-setup #login-expiry { margin: 16px 0 0; }
+.paseo-setup #login-expiry:empty { display: none; }
+.paseo-setup #login-close { margin-left: auto; }
+.paseo-setup .notice { font-size: .88rem; background: var(--od-panel,#fafafa); border: 1px solid var(--paseo-line); padding: 10px 14px; border-radius: 10px; }
+@media (max-width: 600px) {
+  .paseo-setup .account-card, .paseo-setup .login-flow { padding: 16px; }
+  .paseo-setup .login-flow :is(.button-link, #login-submit) { width: 100%; }
+  .paseo-setup .login-flow .actions > button { flex: 1 1 auto; }
+}

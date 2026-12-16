@@ -43,3 +43,15 @@ test('unexpected errors never disclose command stderr, credentials or pairing UR
  assert.equal(JSON.stringify(output).includes('secret'),false);
  assert.equal(output.error.code,'OPERATION_FAILED');
 });
+
+test('the protected bridge accepts a Claude return code only for completion and never accepts a ChatGPT device code', () => {
+ const claude={action:'login',provider:'claude',step:'complete',code:'FIXTURE#state'};
+ assert.deepEqual(validateAction(claude),claude);
+ for(const bad of [
+  {...claude,provider:'codex'}, {...claude,step:'status'}, {...claude,step:'cancel'},
+  {...claude,step:'start'}, {...claude,code:''}, {...claude,code:'sk-test-fixture'},
+  {...claude,code:'https://invalid.example/?code=fixture'}, {...claude,code:'two words'},
+ ]) assert.throws(()=>validateAction(bad),{code:'INVALID_BODY'});
+ const pi={...claude, provider:'pi',code:'http://localhost:1455/auth/callback?code=fixture'};
+ assert.deepEqual(validateAction(pi),pi);
+});

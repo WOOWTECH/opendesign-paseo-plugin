@@ -72,7 +72,7 @@ function fixture(code = script, ingressPrefix = "") {
   doc.getElementById = id => doc.byId.get(id);
   doc.createElement = tag => new Element(tag, doc);
   doc.querySelectorAll = selector => doc.body.querySelectorAll(selector);
-  for (const match of html.matchAll(/<([a-z]+)\b([^>]*\bid="([^"]+)"[^>]*)>/g)) {
+  for (const match of html.matchAll(/<([a-z][a-z0-9]*)\b([^>]*\bid="([^"]+)"[^>]*)>/g)) {
     const element = new Element(match[1], doc);
     element.hidden = /\bhidden\b/.test(match[2]); element.disabled = /\bdisabled\b/.test(match[2]);
     doc.byId.set(match[3], element); doc.body.appendChild(element);
@@ -701,4 +701,104 @@ test('HA setup keeps bridge calls and onboarding links beneath the server-valida
   assert.equal(f.$('onboarding-link').hidden,true);
   const bad=fixture(script,'/api/hassio_ingress/../evil');await bad.ready();
   assert.equal(bad.calls[0].url,'/api/paseo-bridge');
+});
+
+test('Claude Code quick sign-in uses the native CLI even with Paseo stopped, and never sends a URL or key as its code', async () => {
+  const f = fixture();
+  await f.ready(current({ phase: 'stopped', daemon: { running: false, reachable: false }, providers: [] }));
+  f.$('provider').value = 'pi';
+  const url = 'https://claude.com/cai/oauth/authorize?state=test';
+  await f.click('login-claude', { provider: 'claude', phase: 'awaiting_authorization', authorizationUrl: url, requiresCode: true });
+  assert.deepEqual(f.calls.at(-1).json, { action: 'login', provider: 'claude', step: 'start' });
+  assert.equal(f.$('provider').value, 'claude');
+  assert.equal(f.$('login-link').getAttribute('href'), url);
+  assert.equal(f.$('login-input').hidden, false);
+  assert.match(f.$('login-title').textContent, /Claude Code/);
+  assert.equal(f.$('login-codex').disabled, true);
+  for (const invalid of ['https://example.invalid/callback', 'sk-ant-test-demo', 'line\nbreak', 'two words', '']) {
+    f.$('login-code-input').value = invalid;
+    await f.click('login-submit');
+    assert.equal(f.calls.length, 2);
+  }
+  f.$('login-code-input').value = ' EXAMPLE#state ';
+  await f.click('login-submit', { provider: 'claude', phase: 'authorization_completed' });
+  assert.deepEqual(f.calls.at(-1).json, { action: 'login', provider: 'claude', step: 'complete', code: 'EXAMPLE#state' });
+  assert.equal(f.$('login-code-input').value, '');
+  assert.equal(f.$('login-codex').disabled, false);
+  assert.match(f.$('account-claude').textContent, /登入完成/);
+});
+
+test('Codex quick sign-in only shows the device code with its official link, copies on click and clears stale codes', async () => {
+  const f = fixture(); await f.ready(current({providers: []}));
+  const copied = [];
+  f.win.navigator = { clipboard: { writeText: async value => copied.push(value) } };
+  const pending = { provider: 'codex', phase: 'awaiting_authorization', authorizationUrl: 'https://auth.openai.com/codex/device', deviceCode: 'TEST-ONLY' };
+  await f.click('login-codex', pending);
+  assert.deepEqual(f.calls.at(-1).json, { action: 'login', provider: 'codex', step: 'start' });
+  assert.equal(f.$('login-input').hidden, true);
+  assert.equal(f.$('login-code').textContent, 'TEST-ONLY');
+  assert.match(f.$('login-message').textContent, /ChatGPT/);
+  assert.equal(f.$('login-copy').hidden, false);
+  assert.equal(copied.length, 0);
+  await f.click('login-copy');
+  assert.deepEqual(copied, ['TEST-ONLY']);
+  await f.click('login-status', { provider: 'codex', phase: 'starting' });
+  assert.equal(f.$('login-link').getAttribute('href'), null);
+  assert.equal(f.$('login-code').textContent, '');
+  assert.equal(f.$('login-copy').hidden, true);
+  await f.click('login-status', pending);
+  await f.click('login-cancel', { provider: 'codex', phase: 'cancelled' });
+  assert.equal(f.$('login-code').textContent, '');
+  assert.equal(f.$('login-copy').hidden, true);
+  assert.equal(f.$('login-link').getAttribute('href'), null);
+  assert.equal(f.$('login-claude').disabled, false);
+});
+
+test('a device login expires once, clears its pending badge and does not restart on return', async () => {
+  const f = fixture(); await f.ready();
+  await f.click('login-codex', {provider:'codex', phase:'awaiting_authorization', authorizationUrl:'https://auth.openai.com/codex/device', deviceCode:'TEST-ONLY', expiresAt:new Date(f.clock.now+2500).toISOString()});
+  await f.clock.advance(3000);
+  assert.equal(f.$('login-copy').hidden, true);
+  assert.equal(f.$('login-code').textContent, '');
+  assert.equal(f.$('login-link').getAttribute('href'), null);
+  assert.equal(f.$('login-claude').disabled, false);
+  assert.equal(f.$('account-codex').textContent, '已到期');
+  assert.equal(f.calls.length, 2);
+});
+
+test('the quick card for existing credentials offers a check and does not declare the account verified', async () => {
+  const f=fixture(); await f.ready();
+  assert.equal(f.$('account-claude').textContent, '已有設定');
+  assert.match(f.$('login-claude').textContent, /確認/);
+  await f.click('login-claude', {provider:'claude',phase:'credential_present'});
+  assert.equal(f.$('login-link').hidden, true);
+  assert.equal(f.$('login-input').hidden, true);
+  assert.match(f.$('login-message').textContent, /保留/);
+  assert.equal(f.$('account-claude').textContent,'已有設定');
+});
+
+test('a 401 while waiting for a device code clears login and stale account claims', async () => {
+  const f=fixture(); await f.ready();
+  await f.click('login-codex',{provider:'codex',phase:'awaiting_authorization',authorizationUrl:'https://auth.openai.com/codex/device',deviceCode:'TEST-ONLY'});
+  await f.click('login-status',{},401);
+  assert.equal(f.$('login-codex').disabled,true);
+  assert.equal(f.$('login-code').textContent,'');
+  assert.equal(f.$('account-codex').textContent,'待確認');
+  assert.equal(f.$('account-claude').textContent,'待確認');
+});
+
+test('slow Codex startup automatically reveals the device code, then observes approval without another start', async () => {
+  const f = fixture(); await f.ready();
+  const start = { provider:'codex', phase:'starting' };
+  await f.click('login-codex',start);
+  assert.equal(f.$('login-link').hidden,true);
+  assert.equal(f.$('login-copy').hidden,true);
+  f.responses.push(f.response({ ...start, phase:'awaiting_authorization', authorizationUrl:'https://auth.openai.com/codex/device', deviceCode:'TEST-ONLY' }));
+  await f.clock.advance(1000);
+  assert.equal(f.$('login-code').textContent,'TEST-ONLY');
+  f.responses.push(f.response({ ...start, phase:'authorization_completed' }));
+  await f.clock.advance(5000);
+  assert.equal(f.$('account-codex').textContent,'登入完成');
+  assert.equal(f.$('login-code').textContent,'');
+  assert.deepEqual(f.calls.slice(1).map(x=>x.json.step), ['start','status','status']);
 });

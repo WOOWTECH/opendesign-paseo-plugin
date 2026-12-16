@@ -15,10 +15,55 @@
       <a href="/plugins" class="back-link">← 返回外掛</a>
       <p class="eyebrow">整合服務</p>
       <h1>Agent Connect</h1>
-      <p>管理底層 Paseo 服務、登入帳號、連接所選用戶端，並確認模型能正常對話。</p>
+      <p>登入 AI 工具、管理 Paseo 服務與配對用戶端。</p>
     </header>
     <noscript><p class="notice">請啟用 JavaScript 後使用設定。此頁需要 OpenDesign 登入。</p></noscript>
     <p id="notice" class="notice" role="status" aria-live="polite" aria-atomic="true">正在讀取狀態…</p>
+    <section class="sign-in" aria-labelledby="sign-in-title">
+      <h2 id="sign-in-title">CLI 帳號登入</h2>
+      <p class="hint">授權會套用到這個 OD 工作區。共用工作區的其他使用者也能使用已登入的 CLI。</p>
+      <div class="account-grid">
+        <section class="account-card" aria-labelledby="claude-title">
+          <div class="section-heading">
+            <h3 id="claude-title">Claude Code</h3>
+            <span id="account-claude" class="account-state">確認中</span>
+          </div>
+          <p>前往 Claude 授權。若官方頁面顯示授權碼，請回到這裡貼上。</p>
+          <button id="login-claude" type="button" disabled>登入 Claude Code</button>
+        </section>
+        <section class="account-card" aria-labelledby="codex-title">
+          <div class="section-heading">
+            <h3 id="codex-title">Codex CLI</h3>
+            <span id="account-codex" class="account-state">確認中</span>
+          </div>
+          <p>取得一次性裝置碼，再到 ChatGPT 官方頁面輸入並授權。</p>
+          <button id="login-codex" type="button" disabled>使用 ChatGPT 登入</button>
+        </section>
+      </div>
+      <section id="login-panel" class="login-flow" tabindex="-1" aria-labelledby="login-title" hidden>
+        <h3 id="login-title">官方帳號授權</h3>
+        <p id="login-message" role="status"></p>
+        <div class="device-row">
+          <code id="login-code" dir="ltr" hidden></code>
+          <button type="button" id="login-copy" hidden>複製裝置碼</button>
+          <span id="copy-feedback" role="status"></span>
+        </div>
+        <a id="login-link" class="button-link primary" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>開啟官方登入頁</a>
+        <p class="hint" id="device-help" hidden>只輸入自己剛產生的裝置碼，請勿分享。若 ChatGPT 不允許裝置碼登入，請檢查個人安全設定或工作區權限。</p>
+        <div id="login-input" hidden>
+          <label id="login-code-label" for="login-code-input">授權回呼網址或代碼</label>
+          <input id="login-code-input" type="text" maxlength="2048" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="login-input-hint">
+          <p id="login-input-hint" class="hint">只有官方授權流程要求時才需要。這裡只接受授權結果，請勿輸入帳號密碼。</p>
+          <button id="login-submit" type="button" disabled>提交授權結果</button>
+        </div>
+        <p class="hint" id="login-expiry"></p>
+        <div class="actions">
+          <button id="login-status" type="button" disabled>確認狀態</button>
+          <button id="login-cancel" type="button" disabled>取消登入</button>
+          <button id="login-close" type="button">收起</button>
+        </div>
+      </section>
+    </section>
     <section class="card" aria-labelledby="service-title">
       <div class="section-heading">
         <div><p class="eyebrow">1 · 服務</p><h2 id="service-title">啟動 Paseo</h2></div>
@@ -54,23 +99,6 @@
         <button id="login" type="button" disabled>登入與帳號設定</button>
       </div>
       <p class="hint">有安裝工具不代表已登入。請在官方登入頁完成授權，密碼與 API 金鑰留在官方流程中。</p>
-      <section id="login-panel" class="transient" aria-labelledby="login-title" hidden>
-        <h3 id="login-title">官方帳號授權</h3>
-        <p id="login-message"></p>
-        <p id="login-code" hidden></p>
-        <a id="login-link" class="button-link primary" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>開啟官方登入頁</a>
-        <div id="login-input" hidden>
-          <label for="login-code-input">授權回呼網址或代碼</label>
-          <input id="login-code-input" type="text" maxlength="2048" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="login-input-hint">
-          <p id="login-input-hint" class="hint">只有官方授權流程要求時才需要。這裡只接受授權結果，請勿輸入帳號密碼。</p>
-          <button id="login-submit" type="button" disabled>提交授權結果</button>
-        </div>
-        <div class="actions">
-          <button id="login-status" type="button" disabled>我已完成登入，確認狀態</button>
-          <button id="login-cancel" type="button" disabled>取消登入</button>
-          <button id="login-close" type="button">隱藏登入資訊</button>
-        </div>
-      </section>
     </section>
     <section class="card" aria-labelledby="pair-title">
       <p class="eyebrow">3 · 用戶端</p><h2 id="pair-title">連接 Agent Connect 用戶端</h2>

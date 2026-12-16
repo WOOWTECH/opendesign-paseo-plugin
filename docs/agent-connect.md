@@ -2,9 +2,18 @@
 
 Agent Connect 是 OpenDesign 的連線設定入口，底層使用受管理的 Paseo daemon。它沿用原本的 `/paseo/setup/` 路徑與原生插件識別，不會因為名稱改變而建立另一份帳號或對話資料。
 
-這份文件對應 `0.3.1`。實測結果以各次驗收紀錄為準；僅匯入 Skill 不會替任意 OpenDesign 主機安裝後端。
+這份文件對應 `0.3.2`。實測結果以各次驗收紀錄為準；僅匯入 Skill 不會替任意 OpenDesign 主機安裝後端。
 
-插件卡片版本與 Agent Connect 套件同為 `0.3.1`；設定頁的 Paseo 版本固定為 `0.17.5`，官方後續版本須先驗證相容再升級。三個公開 App 各自發布，App 顯示的版本可以不同，應連同當下測試結果一起記錄。
+插件卡片版本與 Agent Connect 套件同為 `0.3.2`；設定頁的 Paseo 版本固定為 `0.17.5`，官方後續版本須先驗證相容再升級。三個公開 App 各自發布，App 顯示的版本可以不同，應連同當下測試結果一起記錄。
+
+## 從設定頁登入 CLI
+
+開啟 OpenDesign → Agent Connect，在「CLI 帳號登入」選擇服務。這兩個按鈕使用主機已安裝的官方 CLI，可以在啟動 Paseo 前操作。登入會套用到主機上的共用工作區，請先確認你願意讓其他有權使用這個工作區的人使用該帳號。
+
+- **Claude Code**　按「登入 Claude Code」，再按「開啟 Claude 官方授權頁」。在官方頁面登入並授權。若顯示授權碼，回到 Agent Connect 貼上完整內容並按「提交授權碼」。若流程自行完成，直接查看更新後的狀態。詳見 [Claude Code 官方登入說明](https://code.claude.com/docs/en/authentication)。
+- **Codex CLI**　按「使用 ChatGPT 登入」，複製這次產生的裝置碼，按「前往 ChatGPT 輸入裝置碼」。只在官方頁輸入代碼並授權，回到 Agent Connect 等候自動更新。若無法使用，請參考 [OpenAI 裝置碼登入說明](https://learn.chatgpt.com/docs/auth)，檢查個人安全設定或工作區權限。
+- **帳號保護**　切換分頁會清掉暫存資訊，回到頁面時會重新查詢進度。選「取消登入」可停止等候。「收起」只隱藏資訊，再點同一服務的登入按鈕可重開。不要在設定頁輸入密碼、API 金鑰或簡訊驗證碼，也不要在聊天中傳送登入連結或代碼。
+- **既有設定**　如果偵測到帳號檔，會保留原設定。登入完成後可讀取模型，再按需要測試對話。對話可能使用服務商的付費額度。
 
 ## 選擇測試端
 
@@ -64,6 +73,8 @@ Pi 顯示的 **Default** 可以只是未設定模型時的佔位項目。若回�
 驗收表至少記錄 App／套件／底層 Paseo 版本、供應商與模型、兩輪回覆、重新連線、串流停止、檔案附件、終端、權限、技能及清理結果。完成後只清理本輪建立的 agent、工作區與檔案，恢復測試前的設定。
 
 ## 版本紀錄
+
+- `0.3.2` 加入 Claude Code 和 Codex CLI 登入卡、裝置碼複製、授權碼輸入檢查與進度提示。沿用主機的 CLI、原生登入程序及資料目錄。
 
 - `0.3.1`：只改建置。Alpine（musl）上的 node-pty 改用映像內同版本的 Node 標頭編譯（`npm_config_nodedir`），不再從 unofficial-builds.nodejs.org 下載；從亞洲連這台主機約 250 ms，正好碰上 Node 每個位址 250 ms 的連線嘗試逾時，Podman 全新安裝與叢集內建置會隨機以 `NATIVE_NODE_PTY_BUILD_FAILED` 失敗。失敗時把 npm 的錯誤尾段留在建置紀錄；CI 建置時封鎖下載主機。Paseo `0.17.5` 與 runtime 修訂號 `0.17.5-r2-186f173be43b` 不變，既有安裝不必重新安裝 runtime。回復說明更正為 `requireProtectedSecurity` 一定會寫入。
 - `0.3.0`：改用官方 Paseo CLI `0.17.5`，提供 Paseo、Woowtech Smart、Apporo Smart 三個連線目標。
