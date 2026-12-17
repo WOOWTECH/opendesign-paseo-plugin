@@ -74,7 +74,7 @@ Pi 顯示的 **Default** 可以只是未設定模型時的佔位項目。若回�
 
 ## 版本紀錄
 
-- `0.3.2` 加入 Claude Code 和 Codex CLI 登入卡、裝置碼複製、授權碼輸入檢查與進度提示。沿用主機的 CLI、原生登入程序及資料目錄。
+- `0.3.2` 加入 Claude Code 和 Codex CLI 登入卡、裝置碼複製、授權碼輸入檢查與進度提示。沿用主機的 CLI、原生登入程序及資料目錄。已設定帳號需要再次確認。Codex 重新登入時會等候官方 CLI 成功且原設定未變才套用。主程式與受管理的 Paseo runtime 同步更新 cross-spawn 到 7.1.2，Paseo 保持 0.17.5。新版映像需使用新鎖檔建置的 runtime `0.17.5-r2-17794edecfc3`。
 
 - `0.3.1`：只改建置。Alpine（musl）上的 node-pty 改用映像內同版本的 Node 標頭編譯（`npm_config_nodedir`），不再從 unofficial-builds.nodejs.org 下載；從亞洲連這台主機約 250 ms，正好碰上 Node 每個位址 250 ms 的連線嘗試逾時，Podman 全新安裝與叢集內建置會隨機以 `NATIVE_NODE_PTY_BUILD_FAILED` 失敗。失敗時把 npm 的錯誤尾段留在建置紀錄；CI 建置時封鎖下載主機。Paseo `0.17.5` 與 runtime 修訂號 `0.17.5-r2-186f173be43b` 不變，既有安裝不必重新安裝 runtime。回復說明更正為 `requireProtectedSecurity` 一定會寫入。
 - `0.3.0`：改用官方 Paseo CLI `0.17.5`，提供 Paseo、Woowtech Smart、Apporo Smart 三個連線目標。

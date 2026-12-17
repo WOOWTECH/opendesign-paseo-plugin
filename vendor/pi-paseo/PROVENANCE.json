@@ -12,11 +12,11 @@
     },
     {
       "file": "runtime/package-lock.json",
-      "summary": "Exact @getpaseo/cli 0.17.5 lock with audited overrides: MCP SDK 1.32.2, @hono/node-server 2.1.11, hono 4.13.23, markdown-it 14.3.3, ai 5.0.207 and uuid 11.1.1."
+      "summary": "Exact @getpaseo/cli 0.17.5 lock with audited overrides: MCP SDK 1.32.2, @hono/node-server 2.1.11, hono 4.13.23, markdown-it 14.3.3, ai 5.0.207, uuid 11.1.1 and cross-spawn 7.1.2."
     },
     {
       "file": "runtime/package.json",
-      "summary": "Managed runtime upgraded to exact @getpaseo/cli 0.17.5 with explicit audited security/compatibility overrides."
+      "summary": "Managed runtime upgraded to exact @getpaseo/cli 0.17.5 with explicit audited overrides including cross-spawn 7.1.2."
     },
     {
       "file": "src/connection-targets.mjs",
@@ -64,15 +64,15 @@
     },
     "runtime/package-lock.json": {
       "status": "patched",
-      "vendoredSha256": "186f173be43be9eae82c2b06dbdf6050a75088ddba6a7cd139ee6e0a1dd7b82b",
+      "vendoredSha256": "17794edecfc33f00ed663678eb50b3322aedf665d99a9e6e3eef2a83a13a1fb5",
       "baseSha256": "b60170bb6826a8f442532bcab11edddd99301a457ad4e9a96269be9383191ba3",
-      "summary": "Exact @getpaseo/cli 0.17.5 lock with audited overrides: MCP SDK 1.32.2, @hono/node-server 2.1.11, hono 4.13.23, markdown-it 14.3.3, ai 5.0.207 and uuid 11.1.1."
+      "summary": "Exact @getpaseo/cli 0.17.5 lock with audited overrides: MCP SDK 1.32.2, @hono/node-server 2.1.11, hono 4.13.23, markdown-it 14.3.3, ai 5.0.207, uuid 11.1.1 and cross-spawn 7.1.2."
     },
     "runtime/package.json": {
       "status": "patched",
-      "vendoredSha256": "17b50eb03549ecbdf6f75037259bc3a4cbfdb0ad6c4f1cc474f1fdf22674485c",
+      "vendoredSha256": "1d01922952e5a7864bd6a8809eebd87ab7a00d5cf8947644b8e438beb3c8161f",
       "baseSha256": "b70bd73f02f0ea34437ee6a05bdba31d945a3d2da2ddc2c68c9e0a8efdd9d41c",
-      "summary": "Managed runtime upgraded to exact @getpaseo/cli 0.17.5 with explicit audited security/compatibility overrides."
+      "summary": "Managed runtime upgraded to exact @getpaseo/cli 0.17.5 with explicit audited overrides including cross-spawn 7.1.2."
     },
     "src/acceptance-agent.mjs": {
       "status": "identical",
