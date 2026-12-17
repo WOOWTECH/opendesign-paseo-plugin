@@ -8,12 +8,12 @@
     "zh-CN": "Agent Connect",
     "zh-TW": "Agent Connect"
   },
-  "version": "0.3.1",
-  "description": "Manage the underlying Paseo service and connect a supported Agent Connect client.",
+  "version": "0.3.2",
+  "description": "Sign in to Claude Code or Codex CLI, manage Paseo and pair your client.",
   "description_i18n": {
-    "en": "Manage the underlying Paseo service and connect a supported Agent Connect client.",
-    "zh-CN": "管理底层 Paseo 服务，并连接支持的 Agent Connect 客户端。",
-    "zh-TW": "管理底層 Paseo 服務，並連接支援的 Agent Connect 用戶端。"
+    "en": "Sign in to Claude Code or Codex CLI, manage Paseo and pair your client.",
+    "zh-CN": "登录 Claude Code 或 Codex CLI，管理 Paseo 服务并配对客户端。",
+    "zh-TW": "登入 Claude Code 或 Codex CLI，管理 Paseo 服務與配對用戶端。"
   },
   "license": "Apache-2.0",
   "author": {

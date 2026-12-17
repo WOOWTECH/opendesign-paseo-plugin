@@ -82,3 +82,79 @@ test('first boot enables once; explicit stop survives bridge restart',async t=>{
  t.after(()=>second.bridge.shutdown());await second.bridge.start();
  assert.equal(h.calls.filter(x=>x==='enable').length,1);assert.ok(h.calls.includes('restore'));
 });
+
+test('protected CLI login reaches the tenant executable, finishes and preserves existing settings without starting Paseo', async t => {
+ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'od-cli-login-'));
+ const bin = path.join(dir, 'bin');
+ fs.mkdirSync(bin);
+ t.after(() => fs.rmSync(dir, {recursive:true,force:true}));
+ // Test executables use a disposable HOME. No vendor network or host provider configuration.
+ const writeCli = (name, source) => fs.writeFileSync(path.join(bin, name),
+  '#!' + process.execPath + '\nconst fs = require("node:fs");\n' + source, {mode:0o700});
+ writeCli('claude', `
+   if (process.argv.slice(2).join(" ") !== "auth login") process.exit(9);
+   console.log("https://claude.com/cai/oauth/authorize?state=FIXTURE");
+   process.stdin.once("data", chunk => {
+     if (String(chunk) !== "DEMO#FIXTURE\\n") process.exit(8);
+     fs.writeFileSync(process.env.CLAUDE_CONFIG_DIR + "/.credentials.json", "synthetic", {flag:"wx"});
+     process.exit(0);
+   });
+ `);
+ writeCli('codex', `
+   if (process.argv.slice(2).join(" ") !== "login --device-auth") process.exit(9);
+   console.error("https://auth.openai.com/codex/device\\nTEST-ONLY");
+   setInterval(() => {
+     if (fs.existsSync(process.env.HOME + "/accepted")) {
+       fs.writeFileSync(process.env.CODEX_HOME + "/auth.json", "synthetic", {flag:"wx"});
+       process.exit(0);
+     }
+   }, 25);
+ `);
+ const options = {dataDir:dir, home:dir, packageRoot:root, bundledPlugin:path.join(root,'launcher'),
+  nativePort:7457, origin, env:{PATH:bin}};
+ const {app,bridge} = createStandaloneApp(options,{nativeRequest:async()=>({servers:[]})});
+ const server = app.listen(0,'127.0.0.1');
+ await new Promise(resolve => server.once('listening',resolve));
+ t.after(async()=>{await bridge.shutdown();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
+ const endpoint = 'http://127.0.0.1:' + server.address().port + '/api/paseo-bridge';
+ async function login(provider, step, extra={}, expected=200) {
+  const response = await fetch(endpoint, {method:'POST', headers:{Origin:origin,'Content-Type':'application/json'},
+    body:JSON.stringify({action:'login',provider,step,...extra})});
+  assert.equal(response.status, expected);
+  assert.match(response.headers.get('cache-control'),/no-store/);
+  return response.json();
+ }
+ for (const provider of ['claude','codex']) {
+  const start = await login(provider, 'start');
+  assert.equal(start.phase, 'awaiting_authorization');
+  assert.doesNotMatch(await (await fetch(endpoint)).text(), /FIXTURE|TEST-ONLY|authorizationUrl|deviceCode/);
+  if (provider === 'claude') {
+   assert.equal(start.requiresCode, true);
+   const complete = await login(provider, 'complete', {code:'DEMO#FIXTURE'});
+   assert.doesNotMatch(JSON.stringify(complete), /FIXTURE/);
+  } else {
+   assert.equal(start.deviceCode, 'TEST-ONLY');
+   await login(provider, 'complete', {code:'TEST-ONLY'}, 400);
+   fs.writeFileSync(path.join(dir,'accepted'), '');
+  }
+  let status;
+  for (let n=0; n<60; n++) {
+   status = await login(provider, 'status');
+   if (status.phase === 'authorization_completed') break;
+   await new Promise(resolve=>setTimeout(resolve, 25));
+  }
+  assert.equal(status.phase, 'authorization_completed');
+  assert.doesNotMatch(JSON.stringify(status), /FIXTURE|TEST-ONLY|authorizationUrl|deviceCode|synthetic/);
+  assert.equal((await login(provider, 'start')).phase, 'credential_present');
+  if (provider === 'codex') fs.unlinkSync(path.join(dir,'accepted'));
+  const target = path.join(dir,provider==='claude'?'.claude/.credentials.json':'.codex/auth.json');
+  // Changing the file after the first prompt invalidates the confirmation.
+  fs.writeFileSync(target,'another synthetic account');
+  assert.equal((await login(provider,'start',{confirmReauth:true})).phase,'credential_present');
+  assert.equal((await login(provider,'start',{confirmReauth:true})).phase,'awaiting_authorization');
+  assert.equal((await login(provider,'cancel')).phase,'cancelled');
+  assert.equal(fs.readFileSync(target,'utf8'),'another synthetic account');
+  await new Promise(resolve=>setTimeout(resolve,60));
+  assert.equal((await login(provider,'start',{confirmReauth:true})).phase,'credential_present');
+ }
+});

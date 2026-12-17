@@ -148,7 +148,7 @@ export function registerPaseoBridge(app,options){
     const result=await manager.pair(target),url=safePairUrl(result.url,target);if(!url)throw new BridgeError('PAIRING_UNAVAILABLE',502);
     return json(res,{url,target,...(result.expiresAt?{expiresAt:result.expiresAt}:{})});
    }
-   if(body.action==='login')return json(res,await manager.login(body.step||'start',body.provider,body.code===undefined?{}:{code:body.code}));
+   if(body.action==='login')return json(res,await manager.login(body.step||'start',body.provider,body.confirmReauth===true?{confirmReauth:true}:body.code===undefined?{}:{code:body.code}));
    if(body.action==='onboarding')return json(res,await manager.ensureOnboarding());
   })().catch(error=>json(res,publicError(error),error.status||503));
  });

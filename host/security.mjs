@@ -36,7 +36,7 @@ export function validateAction(body){
  const fields=new Set(['action']);
  if(['pair','target'].includes(body.action))fields.add('target');
  if(['models','login'].includes(body.action))fields.add('provider');
- if(body.action==='login'){fields.add('step');fields.add('code');}
+ if(body.action==='login'){fields.add('step');fields.add('code');fields.add('confirmReauth');}
  if(body.action==='acceptance')for(const key of ['providers','models','modes','timeoutMs'])fields.add(key);
  if(Object.keys(body).some(key=>!fields.has(key)))throw new BridgeError('INVALID_BODY');
  if(fields.has('provider')&&!PROVIDERS.has(body.provider))throw new BridgeError('INVALID_PROVIDER');
@@ -44,6 +44,15 @@ export function validateAction(body){
  if(body.action==='target'&&!TARGETS.has(body.target))throw new BridgeError('INVALID_BODY');
  if(body.step!==undefined&&!['start','status','cancel','complete'].includes(body.step))throw new BridgeError('INVALID_BODY');
  if(body.code!==undefined&&(typeof body.code!=='string'||body.code.length>2048||/[\u0000-\u001f]/.test(body.code)))throw new BridgeError('INVALID_BODY');
+ // Device codes go to ChatGPT. Only the provider requesting manual input
+ // receives a code through this bridge, and only when completing a login.
+ if(body.action==='login'){
+  if(Object.hasOwn(body,'confirmReauth') && (body.confirmReauth!==true || body.step!=='start' || !['claude','codex'].includes(body.provider)))throw new BridgeError('INVALID_BODY');
+  if(body.step==='complete'){
+   if(body.provider==='codex'||!body.code?.trim())throw new BridgeError('INVALID_BODY');
+   if(body.provider==='claude'&&(!/^[A-Za-z0-9._~+=\/-]+(?:#[A-Za-z0-9._~+=\/-]+)?$/.test(body.code)||/^sk-/i.test(body.code)))throw new BridgeError('INVALID_BODY');
+  }else if(body.code!==undefined)throw new BridgeError('INVALID_BODY');
+ }
  if(body.providers!==undefined&&(!Array.isArray(body.providers)||!body.providers.length||body.providers.length>3||body.providers.some(value=>!PROVIDERS.has(value))))throw new BridgeError('INVALID_PROVIDER');
  for(const key of ['models','modes'])if(body[key]!==undefined){
   const map=body[key];if(!map||typeof map!=='object'||Array.isArray(map)||Object.entries(map).some(([provider,value])=>!PROVIDERS.has(provider)||typeof value!=='string'||value.length>300||/[\u0000-\u001f]/.test(value)))throw new BridgeError('INVALID_BODY');

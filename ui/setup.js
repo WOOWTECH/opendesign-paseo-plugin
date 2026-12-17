@@ -5,6 +5,7 @@
   const prefix = /^\/api\/hassio_ingress\/[A-Za-z0-9_-]{16,128}$/.test(configuredPrefix) ? configuredPrefix : "";
   const endpoint = prefix + "/api/paseo-bridge";
   const providers = ["claude", "codex", "pi"];
+  const cliAccounts = ["claude", "codex"];
   const names = { claude: "Claude Code", codex: "Codex", pi: "Pi" };
   const clientTargets = {
     paseo: { label: "Paseo", origin: "https://app.paseo.sh" },
@@ -48,7 +49,9 @@
   const requests = new Set();
 
   function clearPoll() { clearTimeout(pollTimer); pollTimer = null; }
+  let reauthProvider = null;
   function clearTransient() {
+    reauthProvider = null; $("login-reauth").hidden = true;
     transientGeneration += 1;
     clearTimeout(transientTimer); transientTimer = null;
     clearTimeout(authTimer); authTimer = null;
@@ -58,8 +61,14 @@
       $(id).hidden = true;
     }
     for (const id of ["pair-panel", "login-panel", "login-code"]) $(id).hidden = true;
-    text("login-code", "");
+    resetDevice();
+    text("login-expiry", "");
     text("login-message", "");
+  }
+  function resetDevice() {
+    text("login-code", "");
+    text("copy-feedback", "");
+    for (const id of ["login-code", "login-copy", "device-help"]) $(id).hidden = true;
   }
   function clearCatalog() {
     catalog = null;
@@ -79,21 +88,39 @@
     for (const row of rows) add(row.id, row.label);
     select.value = rows.some(row => row.id === preferred) ? preferred : (id === "mode" ? "" : rows[0]?.id || "");
   }
+  function accountState(provider, label, tone = "neutral") {
+    if (!cliAccounts.includes(provider)) return;
+    text("account-" + provider, label);
+    $("account-" + provider).setAttribute("data-tone", tone);
+    const configured = ["success", "configured", "credential_present"].includes(tone);
+    const action = provider === "claude" ? "登入 Claude Code" : "使用 ChatGPT 登入";
+    text("login-" + provider, configured ? "確認 " + names[provider] + " 登入設定" : action);
+  }
   function controls() {
     const locked = busy || authBlocked || disposed || status?.operation?.pending === true;
     const reachable = status?.daemon?.reachable === true;
     for (const id of ["enable", "disable", "login", "onboarding"]) $(id).disabled = locked || !status;
+    for (const provider of cliAccounts) $("login-" + provider).disabled = locked || !status || !!loginProvider;
+    $("login").disabled ||= !!loginProvider;
     $("enable").disabled ||= status?.pluginInstalled === false || reachable && status?.desiredEnabled === true;
     $("disable").disabled ||= !status?.desiredEnabled && !status?.daemon?.running;
     $("models").disabled = locked || !reachable;
     const target = selectedTarget();
     $("pair").disabled = locked || !reachable || status?.activeTarget !== target || status?.targetPending === true;
-    $("provider").disabled = locked;
+    $("provider").disabled = locked || !!loginProvider;
     $("model").disabled = locked || !reachable || !catalog?.models.length;
     $("mode").disabled = locked || !reachable || !catalog?.modes.length;
     $("acceptance").disabled = locked || !reachable || !catalog?.models.some(row => row.id === $("model").value);
     $("refresh").disabled = busy || disposed;
+    if (cliAccounts.includes(loginProvider)) {
+      // Another action would discard the prompt without stopping the native CLI.
+      for (const id of ["enable","disable","models","client-target","pair","acceptance","onboarding"]) $(id).disabled = true;
+    } else {
+      $("client-target").disabled = false;
+    }
     for (const id of ["login-status", "login-cancel"]) $(id).disabled = locked || !loginProvider;
+    $("login-status").hidden = $("login-cancel").hidden = !loginProvider;
+    $("login-reauth").disabled = locked || !reauthProvider || !!loginProvider;
     $("login-submit").disabled = locked || !loginProvider || !requiresInput;
     document.body.setAttribute("aria-busy", busy ? "true" : "false");
   }
@@ -134,9 +161,15 @@
     clearTimeout(authTimer); authTimer = null;
     if (!loginProvider || disposed || busy || authBlocked || document.hidden || status?.operation?.pending) return;
     if (authAttempts >= 180 || Date.now() >= loginExpiresAt) {
+      accountState(loginProvider, "已到期", "expired");
       clearTransient(); loginProvider = null; controls();
       text("notice", "登入進度更新已暫停，需要時請重新開始官方授權。");
       return;
+    }
+    // The CLI may still be obtaining a device code after the first response.
+    // Poll quickly only during startup. Never re-run the login command.
+    if (loginProvider === "codex" && $("login-code").hidden && authAttempts < 3) {
+      delayMs = Math.min(delayMs, 1000);
     }
     authTimer = setTimeout(() => {
       authTimer = null;
@@ -270,6 +303,11 @@
       else if (entry?.status === "unavailable") label = "目前無法使用";
       else if (["ready", "available"].includes(entry?.status)) label = "工具可用；帳號授權待確認";
       text("provider-" + provider, label);
+      if (provider === loginProvider) accountState(provider, "等待授權", "pending");
+      else if (entry?.credentialPresent) accountState(provider, "已有設定", "configured");
+      else if (entry?.status === "unavailable") accountState(provider, "工具不可用");
+      else if (entry?.credentialPresent === false) accountState(provider, "尚未設定");
+      else accountState(provider, "待確認");
     }
     if (!status.daemon.reachable) clearCatalog();
     renderHistory(dto.lastVerification || dto.acceptance);
@@ -296,7 +334,8 @@
     } catch (error) {
       if (disposed || issued !== generation || controller.signal.aborted && error.code !== "REQUEST_TIMEOUT") return;
       if (error.code === "AUTH_REQUIRED") authBlocked = true;
-      status = null; clearCatalog(); clearTransient();
+      status = null; clearCatalog(); clearTransient(); loginProvider = null;
+      for (const provider of cliAccounts) accountState(provider, "待確認");
       text("phase", "目前狀態未確認");
       text("daemon", "目前狀態未確認");
       text("observed", "更新失敗；畫面紀錄不代表目前狀態");
@@ -312,11 +351,14 @@
     clearTimeout(transientTimer);
     const expiry = timestamp(expiresAt);
     const duration = expiry ? Math.min(maxDurationMs, Date.parse(expiry) - Date.now()) : maxDurationMs;
-    if (duration <= 0) { clearTransient(); loginProvider = null; text("notice", "連結已到期，請重新建立。"); return false; }
-    transientTimer = setTimeout(() => {
+    const expired = () => {
+      const login = loginProvider;
+      accountState(login, "已到期", "expired");
       clearTransient(); loginProvider = null; controls();
-      text("notice", "暫時資訊已隱藏，需要時請重新建立。");
-    }, duration);
+      text("notice", login ? "登入已到期，請重新開始授權。" : "連結已到期，請重新建立。");
+    };
+    if (duration <= 0) { expired(); return false; }
+    transientTimer = setTimeout(expired, duration);
     return true;
   }
   function officialURL(value, kind, provider, pairTarget) {
@@ -333,6 +375,83 @@
           !allowed.includes(url.hostname) || kind === "pair" && url.search) return null;
       return url.href;
     } catch { return null; }
+  }
+  function renderLogin(dto, extra) {
+    const loginState = dto.state || ({
+      idle: "idle", starting: "pending", awaiting_authorization: "pending",
+      authorization_completed: "complete", credential_present: "credential_present",
+      interactive_required: "unsupported", cancelled: "cancelled", expired: "expired", error: "error",
+    }[dto.phase]) || (dto.requiresCode === true || dto.requiresInput === true || dto.manualCodeRequired === true ? "pending" : null);
+    if (dto.provider !== extra.provider || !["idle", "pending", "complete", "credential_present", "unsupported", "cancelled", "expired", "error"].includes(loginState)) throw new Error("INVALID_RESPONSE");
+    loginProvider = loginState === "pending" ? extra.provider : null;
+    if (loginState !== "pending") clearTransient();
+    const isClaude = extra.provider === "claude";
+    const isCodex = extra.provider === "codex";
+    text("login-title", names[extra.provider] + " 登入");
+    text("login-code-label", isClaude ? "Claude 授權碼" : "授權回呼網址或代碼");
+    text("login-submit", isClaude ? "提交授權碼" : "提交授權結果");
+    text("login-link", isClaude ? "開啟 Claude 官方授權頁 ↗" : isCodex ? "前往 ChatGPT 輸入裝置碼 ↗" : "開啟官方登入頁");
+    accountState(extra.provider, {
+      pending: "等待授權", complete: "登入完成", credential_present: "已有設定",
+      cancelled: "已取消", expired: "已到期", error: "登入未完成",
+    }[loginState] || "待確認", loginState === "complete" ? "success" : loginState);
+    $("login-panel").hidden = false;
+    if (loginState === "credential_present" && (isClaude || isCodex)) {
+      reauthProvider = extra.provider;
+      text("login-reauth", "確認重新登入 " + names[extra.provider]);
+      $("login-reauth").hidden = false;
+    }
+    text("login-message", {
+      pending: "請到官方頁面完成授權，再按「確認狀態」。",
+      complete: "官方登入流程已完成。請重新讀取模型，再測試對話。",
+      credential_present: reauthProvider
+        ? "已保留現有設定。若要更換或更新帳號，請確認重新登入。完成官方授權後，整個工作區都會改用新設定。原帳號是否可用仍需測試對話。"
+        : "已保留現有帳號設定。仍需讀取模型並測試對話，才能確認帳號可用。",
+      idle: "官方登入尚未開始，請按「登入與帳號設定」。",
+      expired: "登入流程已到期，請重新開始。",
+      error: "官方登入未完成，請確認帳號後再試。",
+      unsupported: "此服務尚未提供網頁登入流程。請由主機管理員協助完成官方授權，再回到本頁確認。",
+      cancelled: "登入流程已取消。",
+    }[loginState]);
+    if (loginState === "pending") {
+      loginExpiresAt = Math.min(loginExpiresAt || Date.now() + 900000, timestamp(dto.expiresAt) ? Date.parse(dto.expiresAt) : Infinity);
+      if (!expireTransient(new Date(loginExpiresAt).toISOString(), 900000)) return;
+      text("login-expiry", "自動確認中 · 最晚 " + new Date(loginExpiresAt).toLocaleTimeString("zh-TW") + " 結束");
+      requiresInput = ["pi", "claude"].includes(extra.provider) && (dto.requiresCode === true || dto.requiresInput === true || dto.manualCodeRequired === true);
+      $("login-input").hidden = !requiresInput;
+      if (!requiresInput) $("login-code-input").value = "";
+      if (requiresInput) text("login-message", isClaude ? "在 Claude 官方頁面授權。如果看到授權碼，請將完整代碼貼到下方。若已自動完成，這裡會更新狀態。" : "請完成官方授權，再將官方回呼網址或授權代碼提交到此處。");
+      const rawURL = dto.authorizationUrl || dto.url;
+      const url = officialURL(rawURL, "login", extra.provider);
+      if (rawURL && !url) throw new Error("INVALID_RESPONSE");
+      const deviceCode = dto.deviceCode || dto.userCode;
+      const validCode = typeof deviceCode === "string" && /^[A-Z0-9-]{3,64}$/i.test(deviceCode);
+      const showDevice = url && validCode && !isClaude;
+      if (isCodex) text("login-message", showDevice
+        ? "複製裝置碼，前往 ChatGPT 官方頁面輸入並確認。授權後回到這裡，登入狀態會自動更新。"
+        : "正在向 ChatGPT 取得一次性裝置碼…");
+      if (isClaude && !url) text("login-message", extra.step === "complete" ? "已送出授權碼，等待 Claude 回覆…" : "正在等待 Claude 回覆…");
+      if (url && (!isCodex || showDevice)) {
+        $("login-link").setAttribute("href", url);
+        $("login-link").hidden = false;
+      } else {
+        $("login-link").removeAttribute("href");
+        $("login-link").hidden = true;
+      }
+      if (!showDevice || $("login-code").textContent !== deviceCode) resetDevice();
+      if (showDevice) {
+        text("login-code", deviceCode);
+        $("login-code").hidden = false;
+        $("login-copy").hidden = !isCodex;
+        $("device-help").hidden = !isCodex;
+      }
+    }
+    if (extra.step === "start") {
+      $("login-panel").focus();
+      $("login-panel").scrollIntoView?.({ block: "nearest" });
+    }
+    text("notice", cliAccounts.includes(extra.provider)
+      ? names[extra.provider] + " · " + $("account-" + extra.provider).textContent : "Pi 登入狀態已更新。");
   }
   async function mutate(action, extra = {}) {
     if (busy || authBlocked || disposed || status?.operation?.pending) return;
@@ -423,42 +542,8 @@
         $("pair-panel").hidden = false; $("pair-link").focus();
       }
       if (action === "login") {
-        const loginState = dto.state || ({
-          idle: "idle", starting: "pending", awaiting_authorization: "pending",
-          authorization_completed: "complete", credential_present: "credential_present",
-          interactive_required: "unsupported", cancelled: "cancelled", expired: "expired", error: "error",
-        }[dto.phase]) || (dto.requiresCode === true || dto.requiresInput === true || dto.manualCodeRequired === true ? "pending" : null);
-        if (dto.provider !== extra.provider || !["idle", "pending", "complete", "credential_present", "unsupported", "cancelled", "expired", "error"].includes(loginState)) throw new Error("INVALID_RESPONSE");
-        loginProvider = loginState === "pending" ? extra.provider : null;
-        if (loginState !== "pending") clearTransient();
-        $("login-panel").hidden = false;
-        text("login-message", {
-          pending: "請到官方頁面完成授權，再按「確認狀態」。",
-          complete: "官方登入流程已完成。請重新讀取模型，再測試對話。",
-          credential_present: "已偵測到帳號設定，仍需讀取模型並測試對話。",
-          idle: "官方登入尚未開始，請按「登入與帳號設定」。",
-          expired: "登入流程已到期，請重新開始。",
-          error: "官方登入未完成，請確認帳號後再試。",
-          unsupported: "此服務尚未提供網頁登入流程。請由主機管理員協助完成官方授權，再回到本頁確認。",
-          cancelled: "登入流程已取消。",
-        }[loginState]);
-        if (loginState === "pending") {
-          loginExpiresAt = Math.min(loginExpiresAt || Date.now() + 900000, timestamp(dto.expiresAt) ? Date.parse(dto.expiresAt) : Infinity);
-          if (!expireTransient(new Date(loginExpiresAt).toISOString(), 900000)) return;
-          requiresInput = ["pi", "claude"].includes(extra.provider) && (dto.requiresCode === true || dto.requiresInput === true || dto.manualCodeRequired === true);
-          $("login-input").hidden = !requiresInput;
-          if (!requiresInput) $("login-code-input").value = "";
-          if (requiresInput) text("login-message", extra.provider === "claude" ? "請完成官方授權，再將頁面顯示的授權碼提交到此處。" : "請完成官方授權，再將官方回呼網址或授權代碼提交到此處。");
-          if (dto.authorizationUrl || dto.url) {
-            const url = officialURL(dto.authorizationUrl || dto.url, "login", extra.provider);
-            if (!url) throw new Error("INVALID_RESPONSE");
-            $("login-link").setAttribute("href", url); $("login-link").hidden = false;
-          }
-          const deviceCode = dto.deviceCode || dto.userCode;
-          if (typeof deviceCode === "string" && /^[A-Z0-9-]{3,64}$/i.test(deviceCode)) {
-            text("login-code", "在官方頁面輸入代碼：" + deviceCode); $("login-code").hidden = false;
-          }
-        }
+        renderLogin(dto, extra);
+        return;
       }
       text("notice", action === "models" && !catalog.models.length ? "目前沒有可用模型，請先確認官方登入。" :
         action === "pair" ? "配對連結已建立。請到所選用戶端完成配對。" :
@@ -467,7 +552,11 @@
     } catch (error) {
       if (disposed || issuedMutation !== mutationGeneration || pageAtStart !== pageGeneration) return;
       if (error.code === "AUTH_REQUIRED") authBlocked = true;
-      if (action === "login") loginProvider = null;
+      if (action === "login") {
+        accountState(extra.provider, "登入未完成", "error");
+        loginProvider = null;
+      }
+      if (authBlocked) for (const provider of cliAccounts) accountState(provider, "待確認");
       clearTransient();
       if (action === "models") clearCatalog();
       if (action === "acceptance") text("test-result", "本次測試結果尚未確認；上次紀錄不代表本次通過。");
@@ -508,18 +597,50 @@
         mode && !catalog.modes.some(row => row.id === mode)) return;
     void mutate("acceptance", { providers: [provider], models: { [provider]: model }, ...(mode ? { modes: { [provider]: mode } } : {}) });
   });
+  for (const provider of cliAccounts) $("login-" + provider).addEventListener("click", () => {
+    $("provider").value = provider;
+    void mutate("login", { provider, step: "start" });
+  });
   $("login").addEventListener("click", () => { void mutate("login", { provider: $("provider").value, step: "start" }); });
+  $("login-reauth").addEventListener("click", () => {
+    if (!reauthProvider || reauthProvider !== $("provider").value || document.hidden) return;
+    void mutate("login", { provider: reauthProvider, step: "start", confirmReauth: true });
+  });
+  $("login-copy").addEventListener("click", async () => {
+    if (loginProvider !== "codex" || $("login-copy").hidden || document.hidden) return;
+    const current = transientGeneration;
+    let feedback = "已複製";
+    try { await window.navigator.clipboard.writeText($("login-code").textContent); }
+    catch { feedback = "請選取裝置碼，手動複製。"; }
+    if (current === transientGeneration && !$("login-copy").hidden) text("copy-feedback", feedback);
+  });
+  $("login-code-input").addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); $("login-submit").click(); }
+  });
   $("login-submit").addEventListener("click", () => {
     if (!["pi", "claude"].includes(loginProvider) || !requiresInput) return;
     const code = $("login-code-input").value.trim();
-    if (!code || code.length > 2048) { text("notice", "請輸入官方授權結果，最多 2,048 個字元。"); return; }
+    if (!code || code.length > 2048) {
+      const hint = "請輸入官方授權結果，最多 2,048 個字元。";
+      text("notice", hint); text("login-message", hint); return;
+    }
+    if (loginProvider === "claude" && (!/^[A-Za-z0-9._~+=\/-]+(?:#[A-Za-z0-9._~+=\/-]+)?$/.test(code) || /^sk-/i.test(code))) {
+      text("login-message", "請只貼上 Claude 官方頁面顯示的授權碼，保留完整內容。");
+      return;
+    }
     void mutate("login", { provider: loginProvider, step: "complete", code });
   });
   for (const step of ["status", "cancel"]) $("login-" + step).addEventListener("click", () => {
     if (loginProvider) void mutate("login", { provider: loginProvider, step });
   });
   $("pair-close").addEventListener("click", clearTransient);
-  $("login-close").addEventListener("click", () => { clearTransient(); loginProvider = null; controls(); });
+  $("login-close").addEventListener("click", () => {
+    if (loginProvider) {
+      accountState(loginProvider, "已收起");
+      text("notice", names[loginProvider] + " 的授權仍在等候。可按相同的登入按鈕繼續或取消。");
+    }
+    clearTransient(); loginProvider = null; controls();
+  });
   document.addEventListener("visibilitychange", () => {
     // Clear secrets while away; retain only the provider and original deadline.
     // On return, recover the active flow from a fresh protected status response.
